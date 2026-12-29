@@ -30,7 +30,8 @@ public static class FeedbackEndpoints
         var group = app.MapGroup("/api/v1")
             .WithTags("Feedback")
             .DisableAntiforgery()
-            .RequireRateLimiting("api-feedback");
+            .RequireRateLimiting("api-feedback")
+            .ExcludeFromDescription();
 
         group.MapPost("/feedback", async (
             [FromBody] FeedbackRequest req,

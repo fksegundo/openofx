@@ -65,47 +65,12 @@ builder.Services.AddOpenApi(options =>
             Title = "OpenOFX API",
             Version = "v1",
             Description = """
-                API REST **stateless e open source (MIT)** para conversão bidirecional, leitura e validação de extratos bancários e faturas de cartão de crédito entre **PDF, OFX, CSV e XLSX**.
+                API REST **stateless e open source (MIT)** para conversão bidirecional de extratos bancários e faturas de cartão de crédito entre **PDF, OFX, CSV e XLSX**.
 
-                ## Arquitetura & Fluxograma de Processamento
-
-                ```text
-                ┌──────────────────────────────┐
-                │   Entrada (multipart/form)   │
-                │  PDF · OFX · CSV · XLSX      │
-                └──────────────┬───────────────┘
-                               │ (processado em memória, máx. 15 MB)
-                               ▼
-                ┌──────────────────────────────┐
-                │  Extrator + Fallback OCR     │
-                │  • PdfPig (coordenadas X,Y)  │
-                │  • Tesseract OCR 300 DPI     │
-                │  • Detecção automática banco │
-                └──────────────┬───────────────┘
-                               │
-                               ▼
-                ┌──────────────────────────────┐
-                │  Modelo Canônico + Validação │
-                │  • BankStatement (decimal)   │
-                │  • Conferência de saldo      │
-                │  • FITID determinístico      │
-                └──────────────┬───────────────┘
-                               │
-                               ▼
-                ┌──────────────────────────────┐
-                │     Saída Configurável       │
-                │  OFX 1.02 / 1.03 / 2.2 XML   │
-                │  PDF · XLSX · CSV · JSON     │
-                └──────────────────────────────┘
-                ```
-
-                ## Fluxos de Integração
-                1. **Conversão direta (1 passo):** `POST /api/v1/convert` — envia o arquivo + `targetFormat` e recebe o arquivo convertido na resposta.
-                2. **Leitura, Edição e Exportação (2 passos):** `POST /api/v1/parse` (retorna JSON estruturado + validação de saldo) → ajustes na sua aplicação → `POST /api/v1/export/{format}`.
-
-                ## Privacidade e Segurança
-                - **Zero persistência:** nenhum arquivo, senha, CPF, número de conta ou transação é gravado em banco de dados ou disco permanente.
-                - **Rate Limiting por IP:** `30 req/min` nas rotas de conversão (`/banks`, `/parse`, `/export`, `/convert`) e `5 req/min` em `/feedback`.
+                ## Privacidade e Limites
+                - **Zero persistência:** nenhum arquivo, senha, CPF, número de conta ou lançamento é armazenado em banco de dados ou disco.
+                - **Tamanho máximo:** `15 MB` por arquivo.
+                - **Rate Limiting:** `30 requisições/minuto` por IP.
 
                 ## Bancos Suportados (Conta Corrente e Cartão)
                 Banco do Brasil (`001`), Caixa Econômica Federal (`104`), Santander (`033`), Itaú (`341`), Nubank (`260`), Stone (`197`), Mercado Pago (`323`) + fallback heurístico genérico.
@@ -149,6 +114,10 @@ app.MapOpenApi();
 app.MapScalarApiReference("/api/docs", options =>
 {
     options.Title = "OpenOFX — Documentação da API";
+    options.Favicon = "/favicon.svg";
+    options.DefaultHttpClient = new(ScalarTarget.Shell, ScalarClient.Curl);
+    options.EnabledTargets = [ScalarTarget.Shell, ScalarTarget.CSharp, ScalarTarget.JavaScript, ScalarTarget.Node, ScalarTarget.Python];
+    options.ExpandAllResponses = true;
 });
 
 app.MapOpenOfxApi();
