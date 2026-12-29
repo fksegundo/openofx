@@ -1,6 +1,49 @@
 @page "/"
 @using OpenOfx.Web.Client.Pages
 
-<PageTitle>OpenOFX — Conversor e Editor Open Source</PageTitle>
+<PageTitle>OpenOFX — Conversor de PDF para OFX, Excel, CSV e PDF Grátis</PageTitle>
 
 <ConverterWorkspace @rendermode="InteractiveWebAssembly" />
+
+<section class="ox-seo" aria-label="Sobre o OpenOFX">
+    <div class="ox-seo-grid">
+        <article class="ox-seo-box">
+            <h1>Conversor de PDF para OFX, Excel, CSV e PDF gratuito</h1>
+            <p>
+                O <strong>OpenOFX</strong> transforma extratos bancários e faturas de cartão de crédito em arquivos
+                <strong>OFX</strong>, <strong>Excel (.xlsx)</strong>, <strong>CSV</strong> ou <strong>PDF</strong> prontos
+                para importação — com conferência automática de saldo e edição de lançamentos antes do download.
+            </p>
+        </article>
+
+        <article class="ox-seo-box">
+            <h2>Bancos e sistemas compatíveis</h2>
+            <p>
+                Leitura otimizada para <strong>Banco do Brasil</strong>, <strong>Caixa</strong> (inclusive PDFs em imagem via OCR),
+                <strong>Santander</strong>, <strong>Itaú</strong>, <strong>Nubank</strong>, <strong>Stone</strong> e
+                <strong>Mercado Pago</strong>, além de modo genérico. Compatível com <strong>Conta Azul</strong>, <strong>Omie</strong>,
+                <strong>Domínio</strong>, <strong>Bling</strong>, <strong>Nibo</strong>, <strong>GnuCash</strong>, <strong>Actual</strong> e <strong>Firefly III</strong>.
+            </p>
+        </article>
+    </div>
+
+    <div class="ox-faq">
+        <h2>Perguntas frequentes</h2>
+        <details>
+            <summary>Como converter extrato PDF para OFX grátis?</summary>
+            <p>Selecione um ou vários arquivos PDF acima, aguarde a leitura automática (se o PDF tiver senha, informe no campo que aparece ao lado do arquivo), confira os lançamentos e clique em baixar no formato OFX 1.02 (padrão ERPs brasileiros) ou OFX 2.2 XML.</p>
+        </details>
+        <details>
+            <summary>Meus dados financeiros ficam salvos em algum lugar?</summary>
+            <p>Não. O OpenOFX não exige cadastro, não tem banco de dados e não salva nenhum extrato, senha ou lançamento. Tudo é processado em memória e descartado ao fechar a aba.</p>
+        </details>
+        <details>
+            <summary>Posso juntar vários extratos em um único arquivo OFX?</summary>
+            <p>Sim. Envie vários arquivos de uma vez, clique em <strong>Baixar todos → OFX</strong> e marque a opção de agrupar todos em um único arquivo OFX (ou baixe separados em um arquivo <code>.zip</code>).</p>
+        </details>
+        <details>
+            <summary>Também converte OFX para PDF ou Excel?</summary>
+            <p>Sim. A conversão funciona nos dois sentidos: você pode enviar arquivos <code>.ofx</code>, <code>.csv</code> ou <code>.xlsx</code> para visualizar, editar e exportar em PDF formatado, Excel ou CSV.</p>
+        </details>
+    </div>
+</section>

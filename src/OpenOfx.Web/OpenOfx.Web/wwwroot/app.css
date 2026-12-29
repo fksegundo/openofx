@@ -394,3 +394,42 @@ html, body {
 @keyframes ox-spin {
     to { transform: rotate(360deg); }
 }
+
+/* Subtle SEO & FAQ section below converter */
+.ox-seo {
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+}
+.ox-seo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+}
+.ox-seo-box h1, .ox-seo-box h2, .ox-faq h2 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0 0 6px;
+}
+.ox-seo-box p, .ox-faq p {
+    font-size: 13px;
+    margin: 0;
+    line-height: 1.55;
+}
+.ox-faq details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-top: 8px;
+}
+.ox-faq summary {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+}
+.ox-faq details p { margin-top: 6px; }
