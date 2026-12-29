@@ -10,7 +10,7 @@ RUN dotnet restore src/OpenOfx.Web/OpenOfx.Web/OpenOfx.Web.csproj
 COPY src/ src/
 RUN dotnet publish src/OpenOfx.Web/OpenOfx.Web/OpenOfx.Web.csproj -c Release -o /app/publish /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-por && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
