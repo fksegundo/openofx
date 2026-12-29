@@ -1,6 +1,26 @@
-# OpenOFX
+<p align="center">
+  <img src="docs/logo.svg" alt="OpenOFX Logo" width="88" height="88" />
+</p>
 
-Conversor, visualizador e editor **open source (MIT)** para extratos bancários e faturas de cartão de crédito em **.NET 10** — com **Interface Web 100% no navegador (Blazor WebAssembly + SSR)** e **API REST stateless**.
+<h1 align="center">OpenOFX</h1>
+
+<p align="center">
+  Conversor, visualizador e editor <strong>open source (MIT)</strong> para extratos bancários e faturas de cartão de crédito em <strong>.NET 10</strong>.<br/>
+  Interface Web focada em privacidade (Blazor WebAssembly + SSR) + API REST stateless.
+</p>
+
+<p align="center">
+  <a href="https://openofx.filonsegundo.com"><img src="https://img.shields.io/badge/Live%20Demo-openofx.filonsegundo.com-0f766e?style=flat-square" alt="Live Demo" /></a>
+  <a href="https://openofx.filonsegundo.com/api/docs"><img src="https://img.shields.io/badge/API%20Docs-OpenAPI%20%2F%20Scalar-0f172a?style=flat-square" alt="API Docs" /></a>
+  <img src="https://img.shields.io/badge/.NET-10.0-512bd4?style=flat-square" alt=".NET 10" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License MIT" /></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="Interface do OpenOFX" width="900" />
+</p>
+
+---
 
 ## Principais Recursos
 - **Conversão bidirecional:** `PDF`, `OFX`, `CSV` e `XLSX` em qualquer direção.
@@ -10,14 +30,14 @@ Conversor, visualizador e editor **open source (MIT)** para extratos bancários 
 - **Privacidade e Segurança:** processamento 100% em memória, zero banco de dados, zero persistência de arquivos e rate limiting por IP na API (`30 req/min` na conversão e `5 req/min` no feedback).
 
 ## Bancos Suportados (Conta Corrente e Cartão)
-- Banco do Brasil (`001`)
-- Caixa Econômica Federal (`104`)
-- Santander (`033`)
-- Itaú (`341`)
-- Nubank (`260`)
-- Stone (`197`)
-- Mercado Pago (`323`)
-- Fallback heurístico genérico para outros bancos
+- **Banco do Brasil (`001`)**
+- **Caixa Econômica Federal (`104`)**
+- **Santander (`033`)**
+- **Itaú (`341`)**
+- **Nubank (`260`)**
+- **Stone (`197`)**
+- **Mercado Pago (`323`)**
+- **Fallback heurístico genérico** para outros bancos
 
 ## Como Rodar Localmente
 
@@ -50,6 +70,7 @@ dotnet test OpenOfx.slnx
 ```
 
 ## Contato
+- **Demo:** https://openofx.filonsegundo.com
 - **GitHub:** https://github.com/fksegundo/openofx
 - **LinkedIn:** https://www.linkedin.com/in/fksegundo
 
