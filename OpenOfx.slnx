@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenOfx.Core/OpenOfx.Core.csproj" />
+    <Project Path="src/OpenOfx.Tools/OpenOfx.Tools.csproj" />
+  </Folder>
+  <Folder Name="/src/OpenOfx.Web/">
+    <Project Path="src/OpenOfx.Web/OpenOfx.Web.Client/OpenOfx.Web.Client.csproj" />
+    <Project Path="src/OpenOfx.Web/OpenOfx.Web/OpenOfx.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenOfx.Core.Tests/OpenOfx.Core.Tests.csproj" />
+    <Project Path="tests/OpenOfx.Web.Tests/OpenOfx.Web.Tests.csproj" />
+  </Folder>
+</Solution>

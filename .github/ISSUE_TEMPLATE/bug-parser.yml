@@ -1,0 +1,39 @@
+name: "Erro na conversão de extrato"
+description: "Reportar problema na leitura ou conversão de um PDF/OFX/CSV/XLSX"
+title: "[Parser] Erro na conversão: "
+labels: ["bug", "parser"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **ATENÇÃO À PRIVACIDADE:** Nunca anexe extratos reais contendo CPF, nome, número de conta ou valores pessoais. Use apenas o diagnóstico anonimizado gerado pelo OpenOFX.
+  - type: input
+    id: bank
+    attributes:
+      label: Banco / Instituição
+      placeholder: "Ex.: Banco do Brasil, Caixa, Santander, Itaú"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Tipo de extrato
+      options:
+        - Conta Corrente / Poupança
+        - Fatura de Cartão de Crédito
+        - Outro
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Diagnóstico anonimizado (gerado pelo OpenOFX)
+      description: "Cole aqui o esqueleto estrutural anonimizado gerado no modal de reporte."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: O que aconteceu vs o que era esperado?
+      placeholder: "Ex.: Faltaram 2 lançamentos da página 2 / sinal de débito veio invertido..."

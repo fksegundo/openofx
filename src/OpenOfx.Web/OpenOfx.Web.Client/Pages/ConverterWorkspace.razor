@@ -1,0 +1,1071 @@
+@using System.Globalization
+@using System.IO.Compression
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@using OpenOfx.Core
+@using OpenOfx.Core.Models
+@using OpenOfx.Core.Pdf
+@using OpenOfx.Core.Validation
+@inject StatementConverter Converter
+@inject IPdfOcrEngine OcrEngine
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<!-- Área de envio múltiplo -->
+<div class="ox-card">
+    <div class="ox-toolbar" style="margin-bottom: 10px;">
+        <div>
+            <h2 style="margin-bottom: 2px;">Envie seus extratos ou faturas</h2>
+            <span style="font-size: 12px; color: var(--muted);">
+                Aceita PDF, OFX, CSV e Excel — envie um ou vários arquivos de uma vez. Clique em qualquer arquivo abaixo para visualizar, editar ou baixar.
+            </span>
+        </div>
+        <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => OpenFeedbackModal(false, null)">
+            Pedir um banco / Reportar problema
+        </button>
+    </div>
+
+    <div class="ox-dropzone">
+        <div class="ox-dropzone-title">Clique para escolher ou arraste seus arquivos</div>
+        <div class="ox-dropzone-sub">
+            Banco do Brasil, Caixa, Santander, Itaú, Nubank, Stone, Mercado Pago e outros
+        </div>
+        <InputFile OnChange="HandleFilesSelected" multiple accept=".pdf,.ofx,.qfx,.csv,.xlsx" />
+    </div>
+
+    @if (_isProcessingBatch)
+    {
+        <div class="ox-loader-bar">
+            <span class="ox-spinner"></span>
+            <span>Processando arquivos (@_processedCount de @_batchTotal)...</span>
+        </div>
+    }
+
+    @if (_files.Count > 0)
+    {
+        var readyCount = _files.Count(f => f.Status == FileStatus.Ready);
+
+        <div class="ox-toolbar" style="margin-top: 16px; margin-bottom: 8px;">
+            <strong style="font-size: 13px;">Arquivos carregados (@_files.Count)</strong>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                @if (readyCount > 0)
+                {
+                    <div class="ox-dropdown">
+                        <button class="ox-btn ox-btn-primary ox-btn-sm" @onclick="() => _showBatchMenu = !_showBatchMenu">
+                            ↓ Baixar todos@(readyCount > 5 ? " (.zip)" : "") ▾
+                        </button>
+                        @if (_showBatchMenu)
+                        {
+                            <div class="ox-dropdown-menu">
+                                <button class="ox-dropdown-item" @onclick="OpenBatchOfxModal">
+                                    OFX (Contábil / Financeiro)...
+                                </button>
+                                <button class="ox-dropdown-item" @onclick="() => ExportAllReadyAsync(ExportFormat.Pdf)">
+                                    PDF (Para imprimir)
+                                </button>
+                                <button class="ox-dropdown-item" @onclick="() => ExportAllReadyAsync(ExportFormat.Xlsx)">
+                                    Excel (.xlsx)
+                                </button>
+                                <button class="ox-dropdown-item" @onclick="() => ExportAllReadyAsync(ExportFormat.Csv)">
+                                    CSV (.csv)
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+                <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="ClearAllFiles">Limpar lista</button>
+            </div>
+        </div>
+
+        <div class="ox-queue">
+            @foreach (var item in _files)
+            {
+                var isExpanded = item.IsExpanded && item.Status == FileStatus.Ready;
+
+                <div class="ox-accordion @(isExpanded ? "expanded" : "")">
+                    <div class="ox-accordion-header" @onclick="() => ToggleExpand(item)">
+                        <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:220px;">
+                            @if (item.Status == FileStatus.Processing)
+                            {
+                                <span class="ox-spinner"></span>
+                            }
+                            else if (item.Status == FileStatus.Ready)
+                            {
+                                <span class="ox-chevron">▶</span>
+                            }
+                            <div class="ox-file-info">
+                                <div class="ox-file-name">@item.FileName</div>
+                                <div class="ox-file-meta">
+                                    @if (item.Status == FileStatus.Processing)
+                                    {
+                                        <span>@item.StatusMessage</span>
+                                    }
+                                    else if (item.Status == FileStatus.PasswordRequired)
+                                    {
+                                        <span class="ox-badge ox-badge-lock">🔒 Arquivo protegido por senha</span>
+                                        @if (!string.IsNullOrWhiteSpace(item.ErrorMessage))
+                                        {
+                                            <span style="color: var(--red); margin-left: 6px;">@item.ErrorMessage</span>
+                                        }
+                                    }
+                                    else if (item.Status == FileStatus.Error)
+                                    {
+                                        <span class="ox-badge ox-badge-err">Não foi possível ler</span>
+                                        <span style="margin-left: 6px;">@item.ErrorMessage</span>
+                                    }
+                                    else if (item.ParseResult is not null)
+                                    {
+                                        var bal = BalanceValidator.Validate(item.ParseResult.Statement);
+                                        <span>@item.ParseResult.Diagnostics.DetectedParser · @item.ParseResult.Statement.Transactions.Count lançamentos</span>
+                                        @if (bal.CanValidate && bal.IsBalanced)
+                                        {
+                                            <span class="ox-badge ox-badge-ok" style="margin-left:6px;">✓ Saldo confere</span>
+                                        }
+                                        else if (bal.CanValidate && !bal.IsBalanced)
+                                        {
+                                            <span class="ox-badge ox-badge-warn" style="margin-left:6px;">⚠ Conferir saldo</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="ox-badge ox-badge-info" style="margin-left:6px;">✓ Carregado</span>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="ox-file-actions" @onclick:stopPropagation="true">
+                            @if (item.Status == FileStatus.PasswordRequired)
+                            {
+                                <input class="ox-input" style="width:180px;" type="password"
+                                       placeholder="Digite a senha do PDF"
+                                       @bind="item.Password"
+                                       @onkeydown="(e) => HandlePasswordKeyDown(e, item)" />
+                                <button class="ox-btn ox-btn-primary ox-btn-sm" @onclick="() => UnlockFileAsync(item)">
+                                    Desbloquear
+                                </button>
+                            }
+                            else if (item.Status == FileStatus.Error)
+                            {
+                                <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => OpenFeedbackModal(true, item)">
+                                    Reportar problema
+                                </button>
+                            }
+                            <button class="ox-btn ox-btn-outline ox-btn-sm" title="Remover da lista" @onclick="() => RemoveFile(item.Id)">×</button>
+                        </div>
+                    </div>
+
+                    @if (isExpanded && item.ParseResult is not null)
+                    {
+                        var st = item.ParseResult.Statement;
+                        var diag = item.ParseResult.Diagnostics;
+                        var balance = BalanceValidator.Validate(st);
+
+                        <div class="ox-accordion-body">
+                            @if (balance.CanValidate && !balance.IsBalanced)
+                            {
+                                <div class="ox-alert ox-alert-warn">
+                                    <span>
+                                        ⚠ <strong>Diferença de @FormatMoney(balance.Difference ?? 0)</strong> entre o saldo informado (@FormatMoney(balance.ExpectedClosingBalance ?? 0)) e a soma dos lançamentos (@FormatMoney(balance.CalculatedClosingBalance ?? 0)). Você pode ajustar direto na tabela abaixo.
+                                    </span>
+                                    <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => OpenFeedbackModal(true, item)">Reportar problema</button>
+                                </div>
+                            }
+
+                            @foreach (var w in diag.Warnings)
+                            {
+                                <div class="ox-alert ox-alert-warn"><span>ℹ @w</span></div>
+                            }
+
+                            <!-- Resumo -->
+                            <div class="ox-grid ox-grid-4" style="margin-bottom: 14px;">
+                                <div class="ox-stat">
+                                    <div class="ox-stat-label">Lançamentos</div>
+                                    <div class="ox-stat-value">@st.Transactions.Count</div>
+                                </div>
+                                <div class="ox-stat">
+                                    <div class="ox-stat-label">Entradas / Créditos</div>
+                                    <div class="ox-stat-value ox-pos">@FormatMoney(st.TotalCredits)</div>
+                                </div>
+                                <div class="ox-stat">
+                                    <div class="ox-stat-label">Saídas / Compras</div>
+                                    <div class="ox-stat-value ox-neg">@FormatMoney(st.TotalDebits)</div>
+                                </div>
+                                <div class="ox-stat">
+                                    <div class="ox-stat-label">@(st.Kind == StatementKind.CreditCard ? "Total da Fatura" : "Saldo Final")</div>
+                                    <div class="ox-stat-value">@FormatMoney(st.Kind == StatementKind.CreditCard ? (st.InvoiceTotal ?? Math.Abs(st.NetMovement)) : (st.ClosingBalance ?? st.NetMovement))</div>
+                                </div>
+                            </div>
+
+                            <!-- Escolha de formato e download deste arquivo -->
+                            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px;">
+                                <div class="ox-toolbar" style="margin-bottom:10px;">
+                                    <div class="ox-tabs" style="margin-bottom:0;">
+                                        <button class="ox-tab @(item.ExportFormat == ExportFormat.Ofx ? "active" : "")" @onclick="() => item.ExportFormat = ExportFormat.Ofx">OFX</button>
+                                        <button class="ox-tab @(item.ExportFormat == ExportFormat.Pdf ? "active" : "")" @onclick="() => item.ExportFormat = ExportFormat.Pdf">PDF</button>
+                                        <button class="ox-tab @(item.ExportFormat == ExportFormat.Xlsx ? "active" : "")" @onclick="() => item.ExportFormat = ExportFormat.Xlsx">Excel (.xlsx)</button>
+                                        <button class="ox-tab @(item.ExportFormat == ExportFormat.Csv ? "active" : "")" @onclick="() => item.ExportFormat = ExportFormat.Csv">CSV</button>
+                                    </div>
+                                    <button class="ox-btn ox-btn-primary ox-btn-sm" @onclick="() => ExportItemAsync(item, item.ExportFormat)">
+                                        ↓ Baixar @FormatLabel(item.ExportFormat)
+                                    </button>
+                                </div>
+
+                                @if (item.ExportFormat == ExportFormat.Ofx)
+                                {
+                                    <div class="ox-grid ox-grid-2">
+                                        <div class="ox-field">
+                                            <label>Compatibilidade OFX</label>
+                                            <select class="ox-select" @bind="_ofxOptions.Version">
+                                                <option value="@OfxVersion.Ofx102">Padrão Brasil — OFX 1.02 (Conta Azul, Omie, Domínio, Bling)</option>
+                                                <option value="@OfxVersion.Ofx103">OFX 1.03</option>
+                                                <option value="@OfxVersion.Ofx220">Moderno — OFX 2.2 XML (GnuCash, Actual, Firefly)</option>
+                                            </select>
+                                        </div>
+                                        <div class="ox-field">
+                                            <label>Acentuação</label>
+                                            <select class="ox-select" @bind="_ofxOptions.Encoding">
+                                                <option value="@OfxEncodingOption.Windows1252">Padrão sistemas contábeis BR (Windows-1252)</option>
+                                                <option value="@OfxEncodingOption.Utf8">Padrão moderno (UTF-8)</option>
+                                                <option value="@OfxEncodingOption.AsciiSanitized">Sem acentos</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <details style="margin-top:8px; font-size:12px; color:var(--muted);">
+                                        <summary style="cursor:pointer; font-weight:600;">Opções avançadas de OFX</summary>
+                                        <div style="display:flex; gap:16px; flex-wrap:wrap; margin-top:6px;">
+                                            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                                                <input type="checkbox" @bind="_ofxOptions.ForceBankAccountStructure" />
+                                                Exportar fatura de cartão como conta corrente
+                                            </label>
+                                            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                                                <input type="checkbox" @bind="_ofxOptions.RegenerateFitIds" />
+                                                Gerar novos códigos únicos de transação
+                                            </label>
+                                        </div>
+                                    </details>
+                                }
+                                else if (item.ExportFormat == ExportFormat.Csv)
+                                {
+                                    <div class="ox-grid ox-grid-2">
+                                        <div class="ox-field">
+                                            <label>Separador</label>
+                                            <select class="ox-select" @bind="_csvOptions.Delimiter">
+                                                <option value=";">Ponto e vírgula (;) — Excel Brasil</option>
+                                                <option value=",">Vírgula (,)</option>
+                                            </select>
+                                        </div>
+                                        <div class="ox-field" style="justify-content:center;">
+                                            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                                                <input type="checkbox" @bind="_csvOptions.BrazilianNumberFormat" />
+                                                Valores com vírgula (1.234,56)
+                                            </label>
+                                        </div>
+                                    </div>
+                                }
+                                else if (item.ExportFormat == ExportFormat.Pdf)
+                                {
+                                    <div class="ox-field">
+                                        <label>Título do PDF (opcional)</label>
+                                        <input class="ox-input" placeholder="Ex: Extrato Dezembro 2026" @bind="_pdfOptions.CustomTitle" />
+                                    </div>
+                                }
+                            </div>
+
+                            <details style="margin-bottom: 12px;">
+                                <summary style="cursor:pointer; font-weight:600; font-size:12px; color:var(--muted);">Editar dados da conta / cartão (banco, agência, conta, saldos)</summary>
+                                <div class="ox-grid ox-grid-4" style="margin-top: 8px;">
+                                    <div class="ox-field">
+                                        <label>Tipo</label>
+                                        <select class="ox-select" @bind="st.Kind">
+                                            <option value="@StatementKind.BankAccount">Conta Corrente / Poupança</option>
+                                            <option value="@StatementKind.CreditCard">Fatura de Cartão</option>
+                                        </select>
+                                    </div>
+                                    <div class="ox-field">
+                                        <label>Banco</label>
+                                        <input class="ox-input" @bind="st.BankName" />
+                                    </div>
+                                    <div class="ox-field">
+                                        <label>Agência</label>
+                                        <input class="ox-input" @bind="st.BranchId" />
+                                    </div>
+                                    <div class="ox-field">
+                                        <label>@(st.Kind == StatementKind.CreditCard ? "Final do Cartão" : "Conta")</label>
+                                        <input class="ox-input" @bind="st.AccountId" />
+                                    </div>
+                                    <div class="ox-field">
+                                        <label>Saldo Inicial</label>
+                                        <input class="ox-input" type="number" step="0.01" @bind="st.OpeningBalance" />
+                                    </div>
+                                    <div class="ox-field">
+                                        <label>Saldo Final</label>
+                                        <input class="ox-input" type="number" step="0.01" @bind="st.ClosingBalance" />
+                                    </div>
+                                </div>
+                            </details>
+
+                            <!-- Tabela de Lançamentos deste arquivo -->
+                            <div class="ox-toolbar">
+                                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                    <input class="ox-input" style="width:210px;" placeholder="Buscar descrição..." @bind="item.SearchText" @bind:event="oninput" />
+                                    <select class="ox-select" @bind="item.FilterDirection">
+                                        <option value="all">Todos</option>
+                                        <option value="in">Somente Entradas</option>
+                                        <option value="out">Somente Saídas</option>
+                                    </select>
+                                </div>
+                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                    <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => AddTransaction(item)">+ Adicionar linha</button>
+                                    <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => InvertAllSigns(item)">⇄ Inverter sinais</button>
+                                    @if (item.SelectedIds.Count > 0)
+                                    {
+                                        <button class="ox-btn ox-btn-danger ox-btn-sm" @onclick="() => DeleteSelected(item)">Excluir (@item.SelectedIds.Count)</button>
+                                    }
+                                    <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => OpenFeedbackModal(true, item)">Viu algo errado?</button>
+                                </div>
+                            </div>
+
+                            <div class="ox-table-wrap">
+                                <table class="ox-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:32px;"><input type="checkbox" @onchange="(e) => ToggleSelectAll(item, e)" /></th>
+                                            <th style="width:130px;">Data</th>
+                                            <th>Descrição</th>
+                                            <th style="width:115px;">Documento</th>
+                                            <th style="width:135px; text-align:right;">Valor (R$)</th>
+                                            <th style="width:42px;"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var tx in GetFilteredTransactions(item))
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <input type="checkbox" checked="@item.SelectedIds.Contains(tx.Id)" @onchange="(e) => ToggleSelect(item, tx.Id, (bool)(e.Value ?? false))" />
+                                                </td>
+                                                <td>
+                                                    <input type="date" value="@tx.DatePosted.ToString("yyyy-MM-dd")"
+                                                           @onchange="(e) => UpdateDate(tx, e.Value?.ToString())" />
+                                                </td>
+                                                <td>
+                                                    <input type="text" @bind="tx.Memo" />
+                                                </td>
+                                                <td>
+                                                    <input type="text" @bind="tx.CheckNum" />
+                                                </td>
+                                                <td>
+                                                    <input type="number" step="0.01" style="text-align:right; font-weight:600; color:@(tx.Amount >= 0 ? "var(--green)" : "var(--red)");"
+                                                           @bind="tx.Amount" />
+                                                </td>
+                                                <td>
+                                                    <button class="ox-btn ox-btn-danger ox-btn-sm" title="Excluir" @onclick="() => RemoveTransaction(item, tx.Id)">×</button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<!-- Modal de opções para Baixar Todos em OFX -->
+@if (_showBatchOfxModal)
+{
+    var readyFiles = _files.Where(f => f.Status == FileStatus.Ready && f.ParseResult is not null).ToList();
+    var distinctBankCount = readyFiles.Select(f => f.ParseResult!.Statement.BankName).Where(b => !string.IsNullOrWhiteSpace(b)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    <div class="ox-modal-backdrop" @onclick="() => _showBatchOfxModal = false">
+        <div class="ox-modal" @onclick:stopPropagation="true">
+            <div class="ox-toolbar">
+                <h2 style="margin:0;">Baixar @readyFiles.Count arquivos em OFX</h2>
+                <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => _showBatchOfxModal = false">Fechar</button>
+            </div>
+
+            <div class="ox-grid ox-grid-2" style="margin-bottom: 12px;">
+                <div class="ox-field">
+                    <label>Modelo / Compatibilidade OFX</label>
+                    <select class="ox-select" @bind="_ofxOptions.Version">
+                        <option value="@OfxVersion.Ofx102">Padrão Brasil — OFX 1.02 (Conta Azul, Omie, Domínio, Bling)</option>
+                        <option value="@OfxVersion.Ofx103">OFX 1.03</option>
+                        <option value="@OfxVersion.Ofx220">Moderno — OFX 2.2 XML (GnuCash, Actual, Firefly)</option>
+                    </select>
+                </div>
+                <div class="ox-field">
+                    <label>Acentuação</label>
+                    <select class="ox-select" @bind="_ofxOptions.Encoding">
+                        <option value="@OfxEncodingOption.Windows1252">Padrão sistemas contábeis BR (Windows-1252)</option>
+                        <option value="@OfxEncodingOption.Utf8">Padrão moderno (UTF-8)</option>
+                        <option value="@OfxEncodingOption.AsciiSanitized">Sem acentos</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px; background:#f8fafc;">
+                <div style="font-weight:700; font-size:13px; margin-bottom:8px;">Como deseja baixar?</div>
+
+                <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin-bottom:8px;">
+                    <input type="radio" name="batchOfxMode" checked="@(!_batchMergeIntoSingleOfx)" @onchange="() => _batchMergeIntoSingleOfx = false" style="margin-top:3px;" />
+                    <div>
+                        <div style="font-weight:600; font-size:13px;">Um arquivo OFX para cada extrato @(readyFiles.Count > 5 ? "(empacotado em .zip)" : "")</div>
+                        <div style="font-size:12px; color:var(--muted);">Recomendado para importar cada banco na sua respectiva conta do sistema financeiro.</div>
+                    </div>
+                </label>
+
+                <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
+                    <input type="radio" name="batchOfxMode" checked="@_batchMergeIntoSingleOfx" @onchange="() => _batchMergeIntoSingleOfx = true" style="margin-top:3px;" />
+                    <div>
+                        <div style="font-weight:600; font-size:13px;">Agrupar todos em um único arquivo OFX</div>
+                        <div style="font-size:12px; color:var(--muted);">Ideal para juntar vários meses da mesma conta ou consolidar todos os lançamentos em um só arquivo.</div>
+                    </div>
+                </label>
+
+                @if (_batchMergeIntoSingleOfx)
+                {
+                    <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+                            <input type="checkbox" @bind="_batchPrefixBankName" />
+                            Incluir o nome do banco no início da descrição (ex.: [Nubank] Pix recebido)
+                        </label>
+                        @if (distinctBankCount > 1)
+                        {
+                            <div style="font-size:12px; color:var(--amber); margin-top:6px;">
+                                ⚠ Você selecionou arquivos de @distinctBankCount bancos diferentes. Alguns sistemas contábeis (Conta Azul, Omie, Domínio) importam uma conta por vez — confira se o seu sistema aceita lançamentos consolidados.
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <details style="margin-bottom:14px; font-size:12px; color:var(--muted);">
+                <summary style="cursor:pointer; font-weight:600;">Opções avançadas</summary>
+                <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:6px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="_ofxOptions.ForceBankAccountStructure" />
+                        Exportar faturas de cartão como conta corrente
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" @bind="_ofxOptions.RegenerateFitIds" />
+                        Gerar novos códigos únicos de transação
+                    </label>
+                </div>
+            </details>
+
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button class="ox-btn ox-btn-outline" @onclick="() => _showBatchOfxModal = false">Cancelar</button>
+                <button class="ox-btn ox-btn-primary" @onclick="ConfirmBatchOfxDownloadAsync">
+                    ↓ @(_batchMergeIntoSingleOfx ? "Baixar OFX único" : (readyFiles.Count > 5 ? "Baixar .zip com OFXs" : "Baixar arquivos OFX"))
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal amigável de Feedback -->
+@if (_showFeedbackModal)
+{
+    <div class="ox-modal-backdrop" @onclick="() => _showFeedbackModal = false">
+        <div class="ox-modal" @onclick:stopPropagation="true">
+            <div class="ox-toolbar">
+                <h2 style="margin:0;">@(_fbType == "bug" ? "Reportar um problema" : "Pedir suporte a um novo banco")</h2>
+                <button class="ox-btn ox-btn-outline ox-btn-sm" @onclick="() => _showFeedbackModal = false">Fechar</button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_fbResultMessage))
+            {
+                <div class="ox-alert ox-alert-ok"><span>✓ @_fbResultMessage</span></div>
+            }
+            else
+            {
+                <p style="font-size:13px; color:var(--muted); margin-top:0;">
+                    Conte qual banco ou problema você encontrou. Seus dados pessoais, valores e números de conta <strong>nunca</strong> são enviados.
+                </p>
+
+                <div class="ox-grid ox-grid-2" style="margin-bottom:12px;">
+                    <div class="ox-field">
+                        <label>Tipo de solicitação</label>
+                        <select class="ox-select" @bind="_fbType">
+                            <option value="bug">Problema ao ler ou converter arquivo</option>
+                            <option value="new-bank">Pedir suporte a um novo banco / layout</option>
+                        </select>
+                    </div>
+                    <div class="ox-field">
+                        <label>Qual banco?</label>
+                        <input class="ox-input" @bind="_fbBank" placeholder="Ex: Bradesco, Inter, Sicoob, Nubank..." />
+                    </div>
+                </div>
+
+                @if (_fbFileSelections.Count > 0)
+                {
+                    <div style="border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px; background:#f8fafc;">
+                        <div style="font-weight:700; font-size:13px; margin-bottom:8px;">
+                            Quais arquivos tiveram problema? (marque um ou mais)
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;">
+                            @foreach (var sel in _fbFileSelections)
+                            {
+                                <div style="border:1px solid var(--border); border-radius:6px; padding:8px 10px; background:#fff;">
+                                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; font-size:13px;">
+                                        <input type="checkbox" @bind="sel.Selected" />
+                                        <span>@sel.FileName</span>
+                                        @if (!string.IsNullOrWhiteSpace(sel.DetectedParser))
+                                        {
+                                            <span style="font-size:11px; color:var(--muted); font-weight:400;">(@sel.DetectedParser)</span>
+                                        }
+                                    </label>
+
+                                    @if (sel.Selected)
+                                    {
+                                        <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+                                            <input class="ox-input" placeholder="Detalhe o problema neste arquivo (ex: leu como genérico, faltou linha...)" @bind="sel.Detail" />
+                                            @if (!string.IsNullOrWhiteSpace(sel.AnonymizedSkeleton))
+                                            {
+                                                <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+                                                    <input type="checkbox" @bind="sel.IncludeAnonymousSample" />
+                                                    Permitir enviar exemplo anônimo da estrutura deste arquivo
+                                                </label>
+                                                <details style="font-size:12px; color:var(--muted);">
+                                                    <summary style="cursor:pointer;">Ver exemplo do que será enviado (100% anônimo)</summary>
+                                                    <pre class="ox-pre" style="margin-top:4px; max-height:140px;">@sel.AnonymizedSkeleton</pre>
+                                                </details>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <div class="ox-field" style="margin-bottom:12px;">
+                    <label>Seu e-mail (opcional — avisamos quando o ajuste for publicado)</label>
+                    <input class="ox-input" type="email" @bind="_fbEmail" placeholder="voce@exemplo.com (não é obrigatório)" />
+                </div>
+
+                <div class="ox-field" style="margin-bottom:12px;">
+                    <label>Observações adicionais (opcional)</label>
+                    <textarea class="ox-input" rows="2" @bind="_fbMessage" placeholder="Algum detalhe extra que ajude a reproduzir o problema..."></textarea>
+                </div>
+
+                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                    <button class="ox-btn ox-btn-outline" @onclick="() => _showFeedbackModal = false">Cancelar</button>
+                    <button class="ox-btn ox-btn-primary" disabled="@_fbSending" @onclick="SubmitFeedbackAsync">
+                        @(_fbSending ? "Enviando..." : "Enviar relato")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private const long MaxFileBytes = 15 * 1024 * 1024;
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private enum FileStatus { Processing, PasswordRequired, Ready, Error }
+
+    private sealed class UploadedFileItem
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public string FileName { get; init; } = string.Empty;
+        public byte[] Bytes { get; init; } = [];
+        public string Password { get; set; } = string.Empty;
+        public FileStatus Status { get; set; } = FileStatus.Processing;
+        public string StatusMessage { get; set; } = "Lendo arquivo...";
+        public string? ErrorMessage { get; set; }
+        public ParseResult? ParseResult { get; set; }
+        public bool IsExpanded { get; set; }
+        public ExportFormat ExportFormat { get; set; } = ExportFormat.Ofx;
+        public string SearchText { get; set; } = string.Empty;
+        public string FilterDirection { get; set; } = "all";
+        public HashSet<string> SelectedIds { get; } = [];
+    }
+
+    private readonly List<UploadedFileItem> _files = [];
+    private bool _showBatchMenu;
+    private bool _showBatchOfxModal;
+    private bool _batchMergeIntoSingleOfx;
+    private bool _batchPrefixBankName = true;
+    private bool _isProcessingBatch;
+    private int _processedCount;
+    private int _batchTotal;
+
+    private readonly OfxExportOptions _ofxOptions = new();
+    private readonly CsvExportOptions _csvOptions = new();
+    private readonly XlsxExportOptions _xlsxOptions = new();
+    private readonly PdfExportOptions _pdfOptions = new();
+
+    private sealed class FeedbackFileSelection
+    {
+        public string FileName { get; init; } = string.Empty;
+        public string? DetectedParser { get; init; }
+        public bool Selected { get; set; }
+        public string Detail { get; set; } = string.Empty;
+        public bool IncludeAnonymousSample { get; set; } = true;
+        public string? AnonymizedSkeleton { get; init; }
+    }
+
+    private bool _showFeedbackModal;
+    private string _fbType = "bug";
+    private string _fbBank = string.Empty;
+    private string _fbMessage = string.Empty;
+    private string _fbEmail = string.Empty;
+    private readonly List<FeedbackFileSelection> _fbFileSelections = [];
+    private bool _fbSending;
+    private string? _fbResultMessage;
+
+    private async Task HandleFilesSelected(InputFileChangeEventArgs e)
+    {
+        var selected = e.GetMultipleFiles(50);
+        if (selected.Count == 0) return;
+
+        var autoExpandFirst = _files.Count == 0 && selected.Count == 1;
+        _isProcessingBatch = true;
+        _batchTotal = selected.Count;
+        _processedCount = 0;
+        StateHasChanged();
+        await Task.Yield();
+
+        var newItems = new List<UploadedFileItem>(selected.Count);
+        foreach (var browserFile in selected)
+        {
+            await using var stream = browserFile.OpenReadStream(MaxFileBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+
+            var defaultOut = Path.GetExtension(browserFile.Name).Equals(".ofx", StringComparison.OrdinalIgnoreCase)
+                ? ExportFormat.Pdf
+                : ExportFormat.Ofx;
+
+            var item = new UploadedFileItem
+            {
+                FileName = browserFile.Name,
+                Bytes = ms.ToArray(),
+                Status = FileStatus.Processing,
+                StatusMessage = "Na fila para leitura...",
+                ExportFormat = defaultOut,
+                IsExpanded = autoExpandFirst
+            };
+            _files.Add(item);
+            newItems.Add(item);
+        }
+
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            foreach (var item in newItems)
+            {
+                await ProcessItemAsync(item);
+                _processedCount++;
+                StateHasChanged();
+                await Task.Yield();
+            }
+        }
+        finally
+        {
+            _isProcessingBatch = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ProcessItemAsync(UploadedFileItem item)
+    {
+        item.Status = FileStatus.Processing;
+        item.ErrorMessage = null;
+        item.StatusMessage = "Lendo arquivo...";
+        StateHasChanged();
+
+        var opts = new ParseOptions
+        {
+            PdfPassword = string.IsNullOrWhiteSpace(item.Password) ? null : item.Password
+        };
+
+        try
+        {
+            using var ms = new MemoryStream(item.Bytes);
+            var initial = Converter.Parse(ms, item.FileName, opts);
+
+            if (initial.Diagnostics.IsScannedImagePdf && OcrEngine.IsAvailable)
+            {
+                item.StatusMessage = "Lendo imagem do PDF (OCR — pode levar alguns segundos)...";
+                StateHasChanged();
+                await Task.Yield();
+                ms.Position = 0;
+                var browserOcrRes = await Converter.ParseAsync(ms, item.FileName, opts, OcrEngine);
+                var bal = BalanceValidator.Validate(browserOcrRes.Statement);
+                if (!bal.IsBalanced)
+                {
+                    item.StatusMessage = "Refinando leitura de imagem em alta resolução...";
+                    StateHasChanged();
+                    var serverOk = await TryParseViaServerAsync(item);
+                    if (serverOk) return;
+                }
+                item.ParseResult = browserOcrRes;
+            }
+            else
+            {
+                item.ParseResult = initial;
+            }
+
+            item.Status = FileStatus.Ready;
+        }
+        catch (Exception ex) when (IsPasswordOrCryptoException(ex))
+        {
+            if (!string.IsNullOrWhiteSpace(item.Password) || ex.Message.Contains("MD5", StringComparison.OrdinalIgnoreCase))
+            {
+                var serverOk = await TryParseViaServerAsync(item);
+                if (serverOk) return;
+            }
+
+            item.Status = FileStatus.PasswordRequired;
+            item.ErrorMessage = string.IsNullOrWhiteSpace(item.Password)
+                ? null
+                : "Senha incorreta. Tente novamente.";
+        }
+        catch (Exception ex)
+        {
+            if (Path.GetExtension(item.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                item.StatusMessage = "Tentando leitura alternativa do PDF...";
+                StateHasChanged();
+                var serverOk = await TryParseViaServerAsync(item);
+                if (serverOk) return;
+            }
+
+            item.Status = FileStatus.Error;
+            item.ErrorMessage = ex.Message;
+        }
+    }
+
+    private async Task<bool> TryParseViaServerAsync(UploadedFileItem item)
+    {
+        try
+        {
+            using var form = new MultipartFormDataContent();
+            var content = new ByteArrayContent(item.Bytes);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(content, "file", item.FileName);
+            if (!string.IsNullOrWhiteSpace(item.Password))
+                form.Add(new StringContent(item.Password), "password");
+
+            using var resp = await Http.PostAsync("/api/v1/parse", form);
+            if (resp.IsSuccessStatusCode)
+            {
+                item.ParseResult = await resp.Content.ReadFromJsonAsync<ParseResult>(JsonOpts);
+                item.Status = FileStatus.Ready;
+                return true;
+            }
+
+            var errBody = await resp.Content.ReadAsStringAsync();
+            if (errBody.Contains("senha", StringComparison.OrdinalIgnoreCase) ||
+                errBody.Contains("password", StringComparison.OrdinalIgnoreCase))
+            {
+                item.Status = FileStatus.PasswordRequired;
+                item.ErrorMessage = string.IsNullOrWhiteSpace(item.Password)
+                    ? null
+                    : "Senha incorreta. Tente novamente.";
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool IsPasswordOrCryptoException(Exception ex) =>
+        ex.Message.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+        ex.Message.Contains("encrypted", StringComparison.OrdinalIgnoreCase) ||
+        ex.Message.Contains("MD5", StringComparison.OrdinalIgnoreCase) ||
+        ex.Message.Contains("Cryptography_UnknownHashAlgorithm", StringComparison.OrdinalIgnoreCase);
+
+    private void ToggleExpand(UploadedFileItem item)
+    {
+        if (item.Status == FileStatus.Ready)
+            item.IsExpanded = !item.IsExpanded;
+    }
+
+    private async Task UnlockFileAsync(UploadedFileItem item)
+    {
+        await ProcessItemAsync(item);
+        if (item.Status == FileStatus.Ready)
+            item.IsExpanded = true;
+        StateHasChanged();
+    }
+
+    private async Task HandlePasswordKeyDown(KeyboardEventArgs e, UploadedFileItem item)
+    {
+        if (e.Key == "Enter")
+            await UnlockFileAsync(item);
+    }
+
+    private void RemoveFile(string id) => _files.RemoveAll(f => f.Id == id);
+
+    private void ClearAllFiles()
+    {
+        _files.Clear();
+        _showBatchMenu = false;
+    }
+
+    private static IEnumerable<Transaction> GetFilteredTransactions(UploadedFileItem item)
+    {
+        if (item.ParseResult is null) return [];
+        var q = item.ParseResult.Statement.Transactions.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(item.SearchText))
+        {
+            q = q.Where(t =>
+                (t.Memo?.Contains(item.SearchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (t.CheckNum?.Contains(item.SearchText, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+        if (item.FilterDirection == "in") q = q.Where(t => t.Amount >= 0);
+        else if (item.FilterDirection == "out") q = q.Where(t => t.Amount < 0);
+        return q;
+    }
+
+    private static void AddTransaction(UploadedFileItem item)
+    {
+        item.ParseResult?.Statement.Transactions.Insert(0, new Transaction
+        {
+            DatePosted = DateOnly.FromDateTime(DateTime.Today),
+            Amount = 0m,
+            Memo = "Novo lançamento",
+            Type = TransactionType.Other
+        });
+    }
+
+    private static void RemoveTransaction(UploadedFileItem item, string txId)
+    {
+        item.ParseResult?.Statement.Transactions.RemoveAll(t => t.Id == txId);
+        item.SelectedIds.Remove(txId);
+    }
+
+    private static void DeleteSelected(UploadedFileItem item)
+    {
+        item.ParseResult?.Statement.Transactions.RemoveAll(t => item.SelectedIds.Contains(t.Id));
+        item.SelectedIds.Clear();
+    }
+
+    private static void InvertAllSigns(UploadedFileItem item)
+    {
+        if (item.ParseResult is null) return;
+        foreach (var tx in item.ParseResult.Statement.Transactions)
+            tx.Amount = -tx.Amount;
+    }
+
+    private static void ToggleSelect(UploadedFileItem item, string txId, bool selected)
+    {
+        if (selected) item.SelectedIds.Add(txId);
+        else item.SelectedIds.Remove(txId);
+    }
+
+    private static void ToggleSelectAll(UploadedFileItem item, ChangeEventArgs e)
+    {
+        var check = (bool)(e.Value ?? false);
+        item.SelectedIds.Clear();
+        if (check)
+        {
+            foreach (var tx in GetFilteredTransactions(item))
+                item.SelectedIds.Add(tx.Id);
+        }
+    }
+
+    private static void UpdateDate(Transaction tx, string? raw)
+    {
+        if (DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            tx.DatePosted = d;
+    }
+
+    private async Task ExportItemAsync(UploadedFileItem item, ExportFormat format)
+    {
+        if (item.ParseResult is null) return;
+        var (bytes, contentType, ext) = Converter.Export(
+            item.ParseResult.Statement,
+            format,
+            _ofxOptions,
+            _csvOptions,
+            _xlsxOptions,
+            _pdfOptions);
+
+        var baseName = Path.GetFileNameWithoutExtension(item.FileName);
+        await JS.InvokeVoidAsync("openOfxDownload", $"{baseName}-openofx{ext}", contentType, bytes);
+    }
+
+    private void OpenBatchOfxModal()
+    {
+        _showBatchMenu = false;
+        var ready = _files.Where(f => f.Status == FileStatus.Ready && f.ParseResult is not null).ToList();
+        var distinctBanks = ready.Select(f => f.ParseResult!.Statement.BankName).Where(b => !string.IsNullOrWhiteSpace(b)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        _batchPrefixBankName = distinctBanks > 1;
+        _showBatchOfxModal = true;
+    }
+
+    private async Task ConfirmBatchOfxDownloadAsync()
+    {
+        _showBatchOfxModal = false;
+        var ready = _files.Where(f => f.Status == FileStatus.Ready && f.ParseResult is not null).ToList();
+        if (ready.Count == 0) return;
+
+        if (_batchMergeIntoSingleOfx)
+        {
+            var merged = Converter.MergeStatements(ready.Select(r => r.ParseResult!.Statement), _batchPrefixBankName);
+            var (bytes, contentType, ext) = Converter.Export(merged, ExportFormat.Ofx, _ofxOptions);
+            await JS.InvokeVoidAsync("openOfxDownload", $"openofx-consolidado{ext}", contentType, bytes);
+            return;
+        }
+
+        await ExportAllReadyAsync(ExportFormat.Ofx);
+    }
+
+    private async Task ExportAllReadyAsync(ExportFormat format)
+    {
+        _showBatchMenu = false;
+        var ready = _files.Where(f => f.Status == FileStatus.Ready && f.ParseResult is not null).ToList();
+        if (ready.Count == 0) return;
+
+        if (ready.Count > 5)
+        {
+            using var zipMs = new MemoryStream();
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            using (var archive = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var item in ready)
+                {
+                    var (bytes, _, ext) = Converter.Export(
+                        item.ParseResult!.Statement,
+                        format,
+                        _ofxOptions,
+                        _csvOptions,
+                        _xlsxOptions,
+                        _pdfOptions);
+
+                    var baseName = Path.GetFileNameWithoutExtension(item.FileName);
+                    var entryName = $"{baseName}-openofx{ext}";
+                    var suffix = 2;
+                    while (!usedNames.Add(entryName))
+                    {
+                        entryName = $"{baseName}-openofx-{suffix}{ext}";
+                        suffix++;
+                    }
+
+                    var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+                    await using var entryStream = entry.Open();
+                    await entryStream.WriteAsync(bytes);
+                }
+            }
+
+            var zipBytes = zipMs.ToArray();
+            var zipName = $"openofx-lote-{format.ToString().ToLowerInvariant()}.zip";
+            await JS.InvokeVoidAsync("openOfxDownload", zipName, "application/zip", zipBytes);
+            return;
+        }
+
+        foreach (var item in ready)
+        {
+            await ExportItemAsync(item, format);
+            await Task.Delay(150);
+        }
+    }
+
+    private void OpenFeedbackModal(bool isBug, UploadedFileItem? item)
+    {
+        _fbType = isBug ? "bug" : "new-bank";
+        _fbResultMessage = null;
+        _fbSending = false;
+        _fbMessage = string.Empty;
+        _fbEmail = string.Empty;
+        _fbBank = item?.ParseResult?.Statement.BankName ?? string.Empty;
+        _fbFileSelections.Clear();
+
+        foreach (var f in _files)
+        {
+            _fbFileSelections.Add(new FeedbackFileSelection
+            {
+                FileName = f.FileName,
+                DetectedParser = f.ParseResult?.Diagnostics.DetectedParser,
+                Selected = item is not null && f.Id == item.Id,
+                IncludeAnonymousSample = true,
+                AnonymizedSkeleton = f.ParseResult?.Diagnostics.AnonymizedSkeleton
+            });
+        }
+
+        _showFeedbackModal = true;
+    }
+
+    private async Task SubmitFeedbackAsync()
+    {
+        _fbSending = true;
+        StateHasChanged();
+
+        try
+        {
+            var selectedFiles = _fbFileSelections
+                .Where(s => s.Selected)
+                .Select(s => new
+                {
+                    fileName = s.FileName,
+                    detectedParser = s.DetectedParser,
+                    detail = s.Detail,
+                    anonymizedDiagnostic = s.IncludeAnonymousSample ? s.AnonymizedSkeleton : null
+                })
+                .ToList();
+
+            var payload = new
+            {
+                isBug = _fbType == "bug",
+                bankName = _fbBank,
+                message = _fbMessage,
+                contactEmail = string.IsNullOrWhiteSpace(_fbEmail) ? null : _fbEmail.Trim(),
+                files = selectedFiles
+            };
+            using var resp = await Http.PostAsJsonAsync("/api/v1/feedback", payload);
+            if (resp.IsSuccessStatusCode)
+            {
+                var body = await resp.Content.ReadFromJsonAsync<FeedbackReply>(JsonOpts);
+                _fbResultMessage = body?.Message ?? "Obrigado! Seu relato foi enviado com sucesso.";
+            }
+            else
+            {
+                _fbResultMessage = "Não foi possível enviar agora. Tente novamente em instantes.";
+            }
+        }
+        catch
+        {
+            _fbResultMessage = "Não foi possível conectar para enviar o relato.";
+        }
+        finally
+        {
+            _fbSending = false;
+        }
+    }
+
+    private sealed class FeedbackReply
+    {
+        public string? Message { get; set; }
+    }
+
+    private static string FormatLabel(ExportFormat f) => f switch
+    {
+        ExportFormat.Ofx => "OFX",
+        ExportFormat.Pdf => "PDF",
+        ExportFormat.Xlsx => "Excel",
+        ExportFormat.Csv => "CSV",
+        _ => f.ToString()
+    };
+
+    private static string FormatMoney(decimal value) => "R$ " + value.ToString("N2", PtBr);
+}

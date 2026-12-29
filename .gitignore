@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.log
+TestResults/
+coverage/
+# Nunca commitar extratos reais
+*.real.pdf
+*.real.ofx
+*.real.csv
+*.real.xlsx
+samples-private/

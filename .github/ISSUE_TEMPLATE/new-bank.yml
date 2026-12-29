@@ -1,0 +1,33 @@
+name: "Solicitar suporte a novo banco ou layout"
+description: "Pedir integração para um banco ou novo layout de extrato/fatura"
+title: "[Novo Banco] "
+labels: ["enhancement", "bank-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **ATENÇÃO À PRIVACIDADE:** Nunca anexe extratos reais. Cole apenas o diagnóstico estrutural anonimizado gerado pelo OpenOFX ou um exemplo com dados fictícios.
+  - type: input
+    id: bank
+    attributes:
+      label: Nome do banco e código COMPE (se souber)
+      placeholder: "Ex.: Bradesco (237), Nubank (260), Inter (077)"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Tipo de documento
+      options:
+        - Extrato de Conta Corrente (PDF)
+        - Fatura de Cartão de Crédito (PDF)
+        - CSV / Planilha específica do banco
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Estrutura anonimizada do arquivo
+      render: text
+    validations:
+      required: true

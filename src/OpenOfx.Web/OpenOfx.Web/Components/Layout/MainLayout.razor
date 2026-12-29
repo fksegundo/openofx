@@ -1,0 +1,30 @@
+@inherits LayoutComponentBase
+
+<div class="ox-shell">
+    <header class="ox-topbar">
+        <div class="ox-topbar-inner">
+            <a class="ox-brand" href="/">
+                <span class="ox-logo">OFX</span>
+                <div>
+                    <div class="ox-brand-name">OpenOFX</div>
+                    <div class="ox-brand-sub">Converta, visualize e edite extratos e faturas gratuitamente</div>
+                </div>
+            </a>
+            <nav class="ox-nav">
+                <span class="ox-privacy-pill" title="Nenhum extrato ou senha é salvo em banco de dados ou disco.">
+                    🔒 Seus arquivos não são salvos
+                </span>
+            </nav>
+        </div>
+    </header>
+
+    <main class="ox-main">
+        @Body
+    </main>
+
+    <footer class="ox-footer">
+        <span>OpenOFX · Gratuito e sem cadastro · Privacidade garantida</span>
+        <span style="margin: 0 8px;">·</span>
+        <a href="/api/docs" target="_blank" style="color: var(--muted); text-decoration: none;">API para desenvolvedores</a>
+    </footer>
+</div>
