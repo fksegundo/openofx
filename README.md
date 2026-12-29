@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://openofx.filonsegundo.com"><img src="https://img.shields.io/badge/Live%20Demo-openofx.filonsegundo.com-0f766e?style=flat-square" alt="Live Demo" /></a>
   <a href="https://openofx.filonsegundo.com/api/docs"><img src="https://img.shields.io/badge/API%20Docs-OpenAPI%20%2F%20Scalar-0f172a?style=flat-square" alt="API Docs" /></a>
+  <a href="https://github.com/fksegundo/openofx/actions/workflows/ci.yml"><img src="https://github.com/fksegundo/openofx/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/.NET-10.0-512bd4?style=flat-square" alt=".NET 10" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License MIT" /></a>
 </p>
@@ -59,6 +60,12 @@ export OPENOFX_GITHUB_REPO="fksegundo/openofx-inbox"
 ```
 
 ## Docker
+Usando a imagem publicada no GitHub Container Registry:
+```bash
+docker run -p 8080:8080 ghcr.io/fksegundo/openofx:latest
+```
+
+Ou construindo localmente:
 ```bash
 docker build -t openofx .
 docker run -p 8080:8080 openofx
